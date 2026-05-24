@@ -1,0 +1,171 @@
+basePath: /
+definitions:
+  handler.CreateProductRequest:
+    properties:
+      description:
+        example: A4 notebook for work
+        maxLength: 2000
+        minLength: 10
+        type: string
+      name:
+        example: Notebook
+        maxLength: 120
+        minLength: 2
+        type: string
+      price:
+        example: "4.9900"
+        maxLength: 14
+        minLength: 1
+        type: string
+    type: object
+  handler.ErrorResponse:
+    properties:
+      code:
+        example: invalid_request_body
+        type: string
+      message:
+        example: invalid request body
+        type: string
+    type: object
+  handler.ProductListResponse:
+    properties:
+      items:
+        items:
+          $ref: '#/definitions/handler.ProductResponse'
+        type: array
+      limit:
+        example: 20
+        type: integer
+      offset:
+        example: 0
+        type: integer
+    type: object
+  handler.ProductResponse:
+    properties:
+      created_at:
+        example: "2026-05-21T12:00:00Z"
+        type: string
+      description:
+        example: A4 notebook
+        type: string
+      id:
+        example: 018f8e64-7d00-7cc2-8f79-3250f8a8f001
+        type: string
+      name:
+        example: Notebook
+        type: string
+      price:
+        example: "4.9900"
+        type: string
+      updated_at:
+        example: "2026-05-21T12:00:00Z"
+        type: string
+    type: object
+info:
+  contact: {}
+  description: Products microservice API.
+  title: Products Service API
+  version: "1.0"
+paths:
+  /api/v1/products:
+    get:
+      parameters:
+      - description: Page size
+        in: query
+        name: limit
+        type: integer
+      - description: Page offset
+        in: query
+        name: offset
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handler.ProductListResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handler.ErrorResponse'
+        "429":
+          description: Too Many Requests
+          schema:
+            $ref: '#/definitions/handler.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handler.ErrorResponse'
+      summary: List products
+      tags:
+      - products
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Product payload
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/handler.CreateProductRequest'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/handler.ProductResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handler.ErrorResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/handler.ErrorResponse'
+        "429":
+          description: Too Many Requests
+          schema:
+            $ref: '#/definitions/handler.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handler.ErrorResponse'
+      summary: Create product
+      tags:
+      - products
+  /api/v1/products/{id}:
+    delete:
+      parameters:
+      - description: Product UUID v7
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "204":
+          description: No Content
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handler.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/handler.ErrorResponse'
+        "429":
+          description: Too Many Requests
+          schema:
+            $ref: '#/definitions/handler.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handler.ErrorResponse'
+      summary: Delete product
+      tags:
+      - products
+swagger: "2.0"

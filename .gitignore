@@ -1,0 +1,25 @@
+# Environment
+.env
+.env.*
+!env.example
+!*.env.example
+
+# Go
+bin/
+coverage.out
+coverage.html
+*.test
+
+# Build artifacts
+products/products
+notifications/notifications
+
+# Temporary files
+tmp/
+temp/
+*.log
+
+# OS and editor files
+.DS_Store
+.idea/
+.vscode/

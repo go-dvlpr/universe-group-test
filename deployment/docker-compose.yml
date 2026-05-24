@@ -1,0 +1,240 @@
+services:
+  nats:
+    image: nats:2.11-alpine
+    command:
+      - -c
+      - /etc/nats/nats-server.conf
+    ports:
+      - "127.0.0.1:4223:4222"
+      - "127.0.0.1:8223:8222"
+    volumes:
+      - nats_data:/data
+      - ./nats-server.conf:/etc/nats/nats-server.conf:ro
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O - 'http://localhost:8222/healthz?js-enabled=true' >/dev/null"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: products
+      POSTGRES_USER: products
+      POSTGRES_PASSWORD: products-local-db-password
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7.4-alpine
+    environment:
+      REDIS_PASSWORD: products-local-redis-password
+    command:
+      - sh
+      - -c
+      - exec redis-server --save "" --appendonly no --requirepass "$$REDIS_PASSWORD"
+    ports:
+      - "127.0.0.1:6380:6379"
+    healthcheck:
+      test: ["CMD-SHELL", "REDISCLI_AUTH=\"$${REDIS_PASSWORD}\" redis-cli ping | grep PONG"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  clickhouse:
+    image: clickhouse/clickhouse-server:25.8-alpine
+    environment:
+      CLICKHOUSE_DB: notifications
+      CLICKHOUSE_USER: notifications
+      CLICKHOUSE_PASSWORD: notifications-local-clickhouse-password
+      CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: 1
+    ports:
+      - "127.0.0.1:8123:8123"
+      - "127.0.0.1:9002:9000"
+    volumes:
+      - clickhouse_data:/var/lib/clickhouse
+      - ./clickhouse/prometheus.xml:/etc/clickhouse-server/config.d/prometheus.xml:ro
+    healthcheck:
+      test: ["CMD-SHELL", "clickhouse-client --user \"$${CLICKHOUSE_USER}\" --password \"$${CLICKHOUSE_PASSWORD}\" --query 'SELECT 1'"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  products-migrate:
+    build:
+      context: ../products
+      dockerfile: Dockerfile
+    env_file:
+      - ../products/.env
+    command:
+      - sh
+      - -c
+      - goose -dir /app/migrations postgres "$${DATABASE_URL}" up
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  products:
+    build:
+      context: ../products
+      dockerfile: Dockerfile
+    env_file:
+      - ../products/.env
+    labels:
+      com.universe.logs: zerolog
+    ports:
+      - "8080:8080"
+    expose:
+      - "9090"
+    depends_on:
+      vector:
+        condition: service_started
+      nats:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      products-migrate:
+        condition: service_completed_successfully
+
+  notifications:
+    build:
+      context: ../notifications
+      dockerfile: Dockerfile
+    env_file:
+      - ../notifications/.env
+    labels:
+      com.universe.logs: zerolog
+    expose:
+      - "9091"
+    depends_on:
+      vector:
+        condition: service_started
+      clickhouse:
+        condition: service_healthy
+      nats:
+        condition: service_healthy
+
+  nats-exporter:
+    image: natsio/prometheus-nats-exporter:0.15.0
+    command:
+      - -varz
+      - -connz
+      - -subz
+      - -jsz=all
+      - http://nats:8222
+    depends_on:
+      nats:
+        condition: service_healthy
+
+  postgres-exporter:
+    image: prometheuscommunity/postgres-exporter:v0.15.0
+    environment:
+      DATA_SOURCE_NAME: postgresql://products:products-local-db-password@postgres:5432/products?sslmode=disable
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  redis-exporter:
+    image: oliver006/redis_exporter@sha256:7ef8e9c26638158fa4e7ad60df8c7e53d1919986753d6c1d2d1876b6ec38d87b
+    environment:
+      REDIS_ADDR: redis://redis:6379
+      REDIS_PASSWORD: products-local-redis-password
+    depends_on:
+      redis:
+        condition: service_healthy
+
+  victoria-logs:
+    image: victoriametrics/victoria-logs:v1.50.0
+    command:
+      - -storageDataPath=/victoria-logs-data
+      - -retentionPeriod=30d
+      - -httpAuth.username=victorialogs
+      - -httpAuth.password=victoria-logs-local-password
+    ports:
+      - "9428:9428"
+    volumes:
+      - victoria_logs_data:/victoria-logs-data
+
+  vector:
+    image: timberio/vector:0.55.0-alpine
+    environment:
+      VICTORIA_LOGS_PASSWORD: victoria-logs-local-password
+      VICTORIA_LOGS_USER: victorialogs
+    command:
+      - --config
+      - /etc/vector/vector.yaml
+    volumes:
+      - ./vector/vector.yaml:/etc/vector/vector.yaml:ro
+      - vector_data:/vector-data-dir
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    expose:
+      - "9598"
+    depends_on:
+      victoria-logs:
+        condition: service_started
+
+  prometheus:
+    image: prom/prometheus:v2.55.1
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=15d
+      - --web.enable-lifecycle
+    volumes:
+      - prometheus_data:/prometheus
+      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    ports:
+      - "127.0.0.1:9093:9090"
+    depends_on:
+      victoria-logs:
+        condition: service_started
+      vector:
+        condition: service_started
+      products:
+        condition: service_started
+      notifications:
+        condition: service_started
+      nats-exporter:
+        condition: service_started
+      postgres-exporter:
+        condition: service_started
+      redis-exporter:
+        condition: service_started
+      clickhouse:
+        condition: service_healthy
+
+  grafana:
+    image: grafana/grafana:11.3.0
+    environment:
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+      GF_METRICS_ENABLED: "true"
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-grafana-local-admin-password}
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+    ports:
+      - "3001:3000"
+    volumes:
+      - grafana_data:/var/lib/grafana
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
+    depends_on:
+      prometheus:
+        condition: service_started
+
+volumes:
+  clickhouse_data:
+  grafana_data:
+  nats_data:
+  postgres_data:
+  prometheus_data:
+  vector_data:
+  victoria_logs_data:

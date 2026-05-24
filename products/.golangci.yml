@@ -1,0 +1,61 @@
+version: "2"
+
+run:
+  timeout: 5m
+
+linters:
+  default: all
+  disable:
+    # Deprecated in golangci-lint v2, replaced by wsl_v5.
+    - wsl
+  settings:
+    depguard:
+      rules:
+        main:
+          allow:
+            - $gostd
+            - github.com/godvlpr/universe-group-test/products
+            - github.com/alicebob/miniredis/v2
+            - github.com/gofiber/fiber/v2
+            - github.com/gofiber/storage/redis/v3
+            - github.com/google/uuid
+            - github.com/jackc/pgx/v5
+            - github.com/nats-io/nats.go
+            - github.com/prometheus/client_golang
+            - github.com/redis/go-redis/v9
+            - github.com/rs/zerolog
+            - github.com/shopspring/decimal
+            - github.com/swaggo
+    goconst:
+      min-len: 2
+      min-occurrences: 2
+      match-constant: true
+      numbers: true
+      min: 2
+      max: 1000
+      ignore-calls: false
+      find-duplicates: true
+      eval-const-expressions: true
+    mnd:
+      checks:
+        - argument
+        - case
+        - condition
+        - operation
+        - return
+        - assign
+    tagliatelle:
+      case:
+        rules:
+          json: snake
+  exclusions:
+    generated: lax
+    rules:
+      - linters:
+          - godot
+        source: "^// @"
+
+formatters:
+  enable:
+    - gofmt
+    - goimports

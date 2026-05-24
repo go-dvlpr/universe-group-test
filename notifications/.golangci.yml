@@ -1,0 +1,51 @@
+version: "2"
+
+run:
+  timeout: 5m
+
+linters:
+  default: all
+  disable:
+    # Deprecated in golangci-lint v2, replaced by wsl_v5.
+    - wsl
+  settings:
+    depguard:
+      rules:
+        main:
+          allow:
+            - $gostd
+            - github.com/ClickHouse/clickhouse-go/v2
+            - github.com/godvlpr/universe-group-test/notifications
+            - github.com/google/uuid
+            - github.com/nats-io/nats.go
+            - github.com/prometheus/client_golang
+            - github.com/rs/zerolog
+    goconst:
+      min-len: 2
+      min-occurrences: 2
+      match-constant: true
+      numbers: true
+      min: 2
+      max: 1000
+      ignore-calls: false
+      find-duplicates: true
+      eval-const-expressions: true
+    mnd:
+      checks:
+        - argument
+        - case
+        - condition
+        - operation
+        - return
+        - assign
+    tagliatelle:
+      case:
+        rules:
+          json: snake
+  exclusions:
+    generated: lax
+
+formatters:
+  enable:
+    - gofmt
+    - goimports

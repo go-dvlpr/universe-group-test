@@ -1,0 +1,60 @@
+data_dir: /vector-data-dir
+
+sources:
+  service_logs:
+    type: docker_logs
+    include_labels:
+      - com.universe.logs=zerolog
+    auto_partial_merge: true
+
+  vector_metrics:
+    type: internal_metrics
+
+transforms:
+  zerolog_json:
+    type: remap
+    inputs:
+      - service_logs
+    source: |
+      .log_type = "zerolog"
+      .zerolog_raw = .message
+
+      parsed, parse_err = parse_json(.message)
+      if parse_err == null && is_object(parsed) {
+        . = merge!(., parsed)
+      }
+
+      .service = to_string(.service) ?? to_string(.container_name) ?? "unknown"
+      .message = to_string(.message) ?? to_string(.zerolog_raw) ?? ""
+
+sinks:
+  victoria_logs:
+    type: http
+    inputs:
+      - zerolog_json
+    uri: "http://victoria-logs:9428/insert/jsonline?_stream_fields=service,container_name,log_type&_msg_field=message&_time_field=timestamp,time"
+    method: post
+    auth:
+      strategy: basic
+      user: "${VICTORIA_LOGS_USER}"
+      password: "${VICTORIA_LOGS_PASSWORD}"
+    compression: gzip
+    encoding:
+      codec: json
+    framing:
+      method: newline_delimited
+    batch:
+      max_events: 1000
+      timeout_secs: 1
+    buffer:
+      type: disk
+      max_size: 536870912
+      when_full: block
+    healthcheck:
+      enabled: false
+
+  vector_prometheus:
+    type: prometheus_exporter
+    inputs:
+      - vector_metrics
+    address: 0.0.0.0:9598
